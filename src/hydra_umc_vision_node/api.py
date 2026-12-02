@@ -28,6 +28,7 @@ from .health_route import HealthRouteMixin
 from .service_metrics import MetricsHandlerMixin
 from .access import authorized, reject
 from .codes import DecoderUnavailable, decode_codes, pylibdmtx_decoder
+from .detections_board import DetectionsBoard
 from .family import check_family_status
 from .http_common import SOCKET_TIMEOUT_SECONDS, BoundedThreadingHTTPServer, query_params, read_json_object, write_error, write_json
 from .frame import MAX_CHANNELS, MAX_DIMENSION, MAX_FRAME_BYTES, FrameSpec, validate_frame
@@ -108,6 +109,8 @@ class Handler(HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
             _write_json(self, 200, {"simulated": True, "sources": [s.describe() for s in self.server.vision.sources.values()]})
         elif path == "/loopback" and self._loopback_on():
             _write_json(self, 200, {"simulated": True, **self.server.vision.loopback.describe()})  # type: ignore[union-attr]
+        elif path == "/detections" and self.server.detections_board is not None:
+            _write_json(self, 200, self.server.detections_board.snapshot())
         elif path == "/models/registry" and self._registry_on():
             gate = self.server.model_gate
             _write_json(self, 200, {"config": self.server.vision.registry.describe(), "last": gate.describe() if gate else None, "report": self.server.model_report})  # type: ignore[union-attr]
@@ -255,7 +258,7 @@ class Handler(HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
                     return
                 items = source_items(source, count)
                 label = source.name
-            result = run_loopback(items, vision.loopback, label, frames, self.server.latency)
+            result = run_loopback(items, vision.loopback, label, frames, self.server.latency, board=self.server.detections_board)
         except StreamUnavailable as error:
             _write_error(self, 503, str(error))
             return
@@ -445,6 +448,11 @@ class VisionNodeServer(BoundedThreadingHTTPServer):
         self.latency = latency
         # simulated sources and model registry (vision_sim.py); None (the default) leaves GET /models, GET /sources, POST /models/select and POST /inference/simulate answering 404
         self.vision = vision
+        # the detections of the last frame of the loopback pipeline (detections_board.py); None (the default) leaves GET /detections answering 404
+        self.detections_board: DetectionsBoard | None = None
+        if vision is not None and vision.loopback is not None and vision.loopback.detections_route_on:
+            assert vision.loopback.detections_route is not None
+            self.detections_board = DetectionsBoard(vision.loopback.detections_route.max_age_ms)
         # at most one POST /inference/simulate runs at a time; the clock that measures its time limit is replaceable for tests
         self.simulation_lock = threading.Lock()
         self.simulation_clock = simulation_clock

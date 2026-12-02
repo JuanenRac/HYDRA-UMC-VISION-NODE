@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .compat_record import CompatibilityRecord
+from .detections_board import DetectionsBoard, DetectionsRouteError, DetectionsRouteSettings, parse_detections_route
 from .contract import ContractError, build_detection_frame, build_frame_meta, build_pose_estimate, check_estimates_match_detections, iso_utc
 from .latency import LatencyError, LatencyRecorder
 from .netguard import EndpointError, parse_endpoint
@@ -45,7 +46,7 @@ DETECTOR_ARCH = "cpu"
 DEFAULT_STREAM_SECONDS = 5.0
 MAX_STREAM_SECONDS = 60.0
 _LABEL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
-_KEYS = {"enabled", "detector", "streamer", "pose"}
+_KEYS = {"enabled", "detector", "streamer", "pose", "detectionsRoute"}
 _DETECTOR_KEYS = {"threshold", "cell", "minCells", "maxDetections", "label"}
 _STREAMER_KEYS = {"url", "allowRemote", "timeoutSeconds", "maxFrameBytes"}
 
@@ -94,10 +95,16 @@ class LoopbackConfig:
     detector: DetectorSettings
     streamer: StreamerSettings | None
     pose: PoseSettings | None = None
+    detections_route: DetectionsRouteSettings | None = None
 
     def describe(self) -> dict:
         return {"enabled": self.enabled, "detector": self.detector.describe(), "streamer": self.streamer.describe() if self.streamer else None,
-                "model": self.detector.identity().to_dict(), "pose": self.pose.describe() if self.pose else None}
+                "model": self.detector.identity().to_dict(), "pose": self.pose.describe() if self.pose else None,
+                "detectionsRoute": self.detections_route.describe() if self.detections_route else None}
+
+    @property
+    def detections_route_on(self) -> bool:
+        return self.detections_route is not None and self.detections_route.enabled
 
     @property
     def pose_on(self) -> bool:
@@ -151,7 +158,11 @@ def parse_loopback_config(config: object) -> LoopbackConfig | None:
         pose = parse_pose_config(config.get("pose"))
     except PoseError as error:
         raise LoopbackError(str(error)) from None
-    return LoopbackConfig(enabled, detector, streamer, pose)
+    try:
+        route = parse_detections_route(config.get("detectionsRoute"))
+    except DetectionsRouteError as error:
+        raise LoopbackError(str(error)) from None
+    return LoopbackConfig(enabled, detector, streamer, pose, route)
 
 
 # ---------------------------------------------------------------------------------------------------------------- detector
@@ -320,6 +331,7 @@ def run_loopback(
     limit: int,
     recorder: LatencyRecorder | None = None,
     clock: Callable[[], float] = time.monotonic,
+    board: DetectionsBoard | None = None,
 ) -> dict[str, Any]:
     """Run the detector over `items` (frame, frame id, capture instant in epoch seconds, session id) and publish nothing but the messages
     of the contract: the answer lists, per frame, its `FrameMeta` and its `DetectionFrame`. At most `limit` frames."""
@@ -354,6 +366,8 @@ def run_loopback(
                 recorder.record(f"loopback-{source_id}"[:64], stamps)
             except LatencyError:
                 pass
+        if board is not None:
+            board.record(detections, captured_at)
         total += len(detections)
         entry = {"meta": meta, "detections": result}
         if pose_message is not None:
