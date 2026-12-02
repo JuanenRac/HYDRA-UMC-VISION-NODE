@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- **`GET /detections` answers what the last frame found, with the age of each detection (`src/hydra_umc_vision_node/detections_board.py`, `loopback.detectionsRoute` of the simulation file, off by default):** `{"detections": [{"label", "confidence", "age_ms"}]}`, strongest first, from the newest frame of the loopback pipeline; detections older than `maxAgeMs` (2000 by default) are not listed. Without the block the route answers 404 like any other that does not exist. Written and tested in simulation; no camera and no accelerator.
+
 ## [0.2.5] - Token and password files saved with a byte order mark are read
 
 - **Token and password files saved with a byte order mark are read:** a file written by an editor of Windows as "UTF-8 with BOM" kept the mark in front of the secret, so the credential was refused or could not be sent in a header. The mark is dropped now; a file in another encoding (UTF-16) is refused with a clear message. The same holds for the identity key file of the server (shared module of the SDK).
