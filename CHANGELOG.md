@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The coverage floor of the tests follows the measured value:** it goes from 93 to 96 percent, so a drop in the coverage of the tests is caught by the CI.
+
 - **`GET /detections` answers what the last frame found, with the age of each detection (`src/hydra_umc_vision_node/detections_board.py`, `loopback.detectionsRoute` of the simulation file, off by default):** `{"detections": [{"label", "confidence", "age_ms"}]}`, strongest first, from the newest frame of the loopback pipeline; detections older than `maxAgeMs` (2000 by default) are not listed. Without the block the route answers 404 like any other that does not exist. Written and tested in simulation; no camera and no accelerator.
 
 ## [0.2.5] - Token and password files saved with a byte order mark are read
