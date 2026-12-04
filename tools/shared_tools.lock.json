@@ -12,7 +12,7 @@
     "bump_manifest_version.py": "25cc896936eabf025810c2ee4cf81a250e6ef4a64b2d59c789859a7f2b913cb6",
     "src/hydra_umc_vision_node/health_route.py": "81dcd10ef5be0d282794a8e92dee8fe1aebe94e699339d2a68de166b2b11cb23",
     "src/hydra_umc_vision_node/http_common.py": "8aec248d82a2b7377b8dab9cf941ece425742b64201c568236ee4222d3855fd6",
-    "src/hydra_umc_vision_node/server_identity.py": "5a5b16285c05649413ec164d2d74c80550953c04ffab22d0cb1f23d7ab2aeb0f",
+    "src/hydra_umc_vision_node/server_identity.py": "36cee82a8becef9a4f80e278f6dbebd68eac580aede0cda542766160d5359e65",
     "src/hydra_umc_vision_node/service_metrics.py": "aae9a8bd7f5be971431bc3a4af806ea889fcf998447f56f9e03b3a770b0a4cbb",
     "tools/_doc_policy.py": "01760e662e5c24618de54e5c080818b7984f121d5d793b548bce0c0e75a194b4",
     "tools/_readme_parity.py": "fee8f0056a02b189232704f27c3e5d46fe78c9c1249dca8e904dd46580aa059c",
