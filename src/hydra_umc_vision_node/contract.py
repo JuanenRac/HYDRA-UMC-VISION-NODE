@@ -13,10 +13,10 @@ next to this one.
 """
 from __future__ import annotations
 
-import math
 import re
 from datetime import datetime, timezone
 from typing import Any
+from hydra_umc_vision_node.finite import is_finite
 
 SCHEMA_VERSION = "1.0"
 PIXEL_FORMATS: tuple[str, ...] = ("RGB", "BGR", "RGBA", "BGRA", "GRAY", "YUYV", "NV12", "JPEG")
@@ -75,7 +75,7 @@ def _date_time(payload: dict, name: str) -> None:
 
 def _number(payload: dict, name: str, low: float | None = None, high: float | None = None) -> None:
     value = payload[name]
-    if type(value) not in (int, float) or not math.isfinite(value):
+    if type(value) not in (int, float) or not is_finite(value):
         raise ContractError(f"{name} must be a finite number")
     if low is not None and value < low:
         raise ContractError(f"{name} must be at least {low}")

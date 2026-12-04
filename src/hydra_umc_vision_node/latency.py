@@ -22,6 +22,7 @@ import threading
 from collections import deque
 
 from .pipeline import DEFAULT_STAGES
+from hydra_umc_vision_node.finite import is_finite
 
 STAGE_NAMES: tuple[str, ...] = tuple(s.name for s in DEFAULT_STAGES)
 DEFAULT_WINDOW = 256
@@ -67,7 +68,7 @@ class LatencyRecorder:
         for name in STAGE_NAMES:
             if name in stamps:
                 value = stamps[name]
-                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not is_finite(value):
                     raise LatencyError(f"the instant of {name} must be a finite number")
                 ordered.append((name, float(value)))
         durations: dict[str, float] = {}

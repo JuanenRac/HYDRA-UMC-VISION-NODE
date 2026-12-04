@@ -17,11 +17,11 @@ after the detector (SAFETY-ZONES, VISUAL-SERVOING) can be tried with data that h
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
 
 from .contract import MAX_DETECTIONS, box_to_pixels
+from hydra_umc_vision_node.finite import is_finite
 
 _KEYS = {"enabled", "camera", "plane", "minScore"}
 _CAMERA_KEYS = {"fx", "fy", "cx", "cy", "width", "height"}
@@ -65,7 +65,7 @@ class PoseSettings:
 
 def _number(block: dict, key: str, default: float, low: float, high: float, label: str, *, open_low: bool = False) -> float:
     value = block.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value > high or (value <= low if open_low else value < low):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not is_finite(value) or value > high or (value <= low if open_low else value < low):
         bound = f"above {low:g}" if open_low else f"from {low:g}"
         raise PoseError(f"{label}.{key} must be a number {bound} and at most {high:g}")
     return float(value)

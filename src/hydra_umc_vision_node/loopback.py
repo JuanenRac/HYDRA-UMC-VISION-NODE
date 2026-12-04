@@ -21,7 +21,6 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
-import math
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -36,6 +35,7 @@ from .netguard import EndpointError, parse_endpoint
 from .pipeline import PIPELINE_VERSION
 from .pose import PoseError, PoseSettings, estimate_poses, parse_pose_config
 from .sources import MAX_SOURCE_FRAME_BYTES, Frame, FrameSource, SourceError
+from hydra_umc_vision_node.finite import is_finite
 
 MAX_RUN_FRAMES = 100
 MAX_DETECTIONS = 64
@@ -150,7 +150,7 @@ def parse_loopback_config(config: object) -> LoopbackConfig | None:
         except EndpointError as error:
             raise LoopbackError(str(error)) from None
         seconds = raw.get("timeoutSeconds", DEFAULT_STREAM_SECONDS)
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or not 0 < seconds <= MAX_STREAM_SECONDS:
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not is_finite(seconds) or not 0 < seconds <= MAX_STREAM_SECONDS:
             raise LoopbackError(f"loopback.streamer.timeoutSeconds must be a number above 0 and at most {MAX_STREAM_SECONDS:g}")
         streamer = StreamerSettings(endpoint.host, endpoint.port, endpoint.path, float(seconds),
                                     _bounded_int(raw, "maxFrameBytes", MAX_SOURCE_FRAME_BYTES, 1024, MAX_SOURCE_FRAME_BYTES))

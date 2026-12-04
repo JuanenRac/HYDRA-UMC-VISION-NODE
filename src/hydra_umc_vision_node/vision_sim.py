@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -28,6 +27,7 @@ from .loopback import LoopbackConfig, LoopbackError, parse_loopback_config
 from .models import HostCapabilities, ModelError, ModelSpec, parse_host, parse_models
 from .registry_gate import GateError, RegistryConfig, parse_registry_config
 from .sources import DEFAULT_CHUNK_BYTES, MIN_CHUNK_BYTES, MAX_SOURCE_FRAME_BYTES, FrameSource, RunLimitReached, SourceError, build_source
+from hydra_umc_vision_node.finite import is_finite
 
 MAX_CONFIG_BYTES = 256 * 1024
 MAX_SOURCES = 16
@@ -73,7 +73,7 @@ def parse_limits(limits: object) -> tuple[float, int]:
     if not isinstance(limits, dict) or set(limits) - {"maxRunSeconds", "chunkBytes"}:
         raise VisionConfigError("limits is an object with maxRunSeconds and chunkBytes only")
     value = limits.get("maxRunSeconds", DEFAULT_MAX_RUN_SECONDS)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= MAX_RUN_SECONDS_LIMIT:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not is_finite(value) or not 0 < value <= MAX_RUN_SECONDS_LIMIT:
         raise VisionConfigError(f"limits.maxRunSeconds must be a number above 0 and at most {MAX_RUN_SECONDS_LIMIT:g}")
     chunk = limits.get("chunkBytes", DEFAULT_CHUNK_BYTES)
     if isinstance(chunk, bool) or not isinstance(chunk, int) or not MIN_CHUNK_BYTES <= chunk <= MAX_SOURCE_FRAME_BYTES:
