@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import http.client
 import json
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from .models import NAME
 from .netguard import EndpointError, parse_endpoint
+from hydra_umc_vision_node.finite import is_finite
 
 KNOWN_ARCHS = frozenset({"hailo8", "hailo8r", "hailo8l", "hailo15h", "hailo15m", "hailo15l", "hailo10h"})
 MAX_ANSWER_BYTES = 64 * 1024
@@ -95,7 +95,7 @@ def parse_registry_config(config: object) -> RegistryConfig | None:
     if token_file is not None and (not isinstance(token_file, str) or not token_file.strip()):
         raise GateError("registry.tokenFile is the path of a file that holds the bearer token")
     timeout = config.get("timeoutSeconds", DEFAULT_TIMEOUT_SECONDS)
-    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= MAX_TIMEOUT_SECONDS:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not is_finite(timeout) or not 0 < timeout <= MAX_TIMEOUT_SECONDS:
         raise GateError(f"registry.timeoutSeconds must be a number above 0 and at most {MAX_TIMEOUT_SECONDS:g}")
     return RegistryConfig(enabled, endpoint.host, endpoint.port, endpoint.path.rstrip("/"), name, normalize_arch(config.get("targetArch")),
                           task, require_ready, float(timeout), report_loaded, node_name, token_file)
