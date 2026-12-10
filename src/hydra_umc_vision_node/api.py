@@ -39,6 +39,7 @@ from .registry_gate import GateResult, mode_allowed, report_loaded, resolve_mode
 from .models import ModelError, evaluate, parse_constraints
 from .pipeline import build_manifest, pipeline_status_dict
 from .vision_sim import VisionConfig, VisionConfigError, run_simulation
+from .host_guard import HostGuardMixin
 
 
 def _json_default(o: object) -> object:
@@ -68,7 +69,7 @@ VISION_BODY_BYTES = 4096
 HEALTH_PATH = "/stats"
 
 
-class Handler(HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
+class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPRequestHandler):
     server: "VisionNodeServer"
     metrics_service = "hydra-umc-vision-node"
 
