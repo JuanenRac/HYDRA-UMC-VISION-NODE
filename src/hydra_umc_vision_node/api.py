@@ -28,6 +28,7 @@ from .health_route import HealthRouteMixin
 from .service_metrics import MetricsHandlerMixin
 from .access import authorized, reject
 from .codes import DecoderUnavailable, decode_codes, pylibdmtx_decoder
+from .cell_people import CellPeopleBoard
 from .detections_board import DetectionsBoard
 from .family import check_family_status
 from .http_common import SOCKET_TIMEOUT_SECONDS, BoundedThreadingHTTPServer, query_params, read_json_object, write_error, write_json
@@ -112,6 +113,8 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
             _write_json(self, 200, {"simulated": True, **self.server.vision.loopback.describe()})  # type: ignore[union-attr]
         elif path == "/detections" and self.server.detections_board is not None:
             _write_json(self, 200, self.server.detections_board.snapshot())
+        elif path == "/cell-people" and self.server.cell_people is not None:
+            _write_json(self, 200, self.server.cell_people.snapshot())
         elif path == "/models/registry" and self._registry_on():
             gate = self.server.model_gate
             _write_json(self, 200, {"config": self.server.vision.registry.describe(), "last": gate.describe() if gate else None, "report": self.server.model_report})  # type: ignore[union-attr]
@@ -259,7 +262,7 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
                     return
                 items = source_items(source, count)
                 label = source.name
-            result = run_loopback(items, vision.loopback, label, frames, self.server.latency, board=self.server.detections_board)
+            result = run_loopback(items, vision.loopback, label, frames, self.server.latency, board=self.server.detections_board, people=self.server.cell_people)
         except StreamUnavailable as error:
             _write_error(self, 503, str(error))
             return
@@ -454,6 +457,11 @@ class VisionNodeServer(BoundedThreadingHTTPServer):
         if vision is not None and vision.loopback is not None and vision.loopback.detections_route_on:
             assert vision.loopback.detections_route is not None
             self.detections_board = DetectionsBoard(vision.loopback.detections_route.max_age_ms)
+        # where the people are, for the safety zones (cell_people.py, simulation only); None (the default) leaves GET /cell-people answering 404
+        self.cell_people: CellPeopleBoard | None = None
+        if vision is not None and vision.loopback is not None and vision.loopback.cell_people_on:
+            assert vision.loopback.cell_people is not None
+            self.cell_people = CellPeopleBoard(vision.loopback.cell_people)
         # at most one POST /inference/simulate runs at a time; the clock that measures its time limit is replaceable for tests
         self.simulation_lock = threading.Lock()
         self.simulation_clock = simulation_clock

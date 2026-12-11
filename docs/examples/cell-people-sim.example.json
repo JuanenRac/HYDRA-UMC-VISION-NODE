@@ -1,0 +1,26 @@
+{
+  "loopback": {
+    "enabled": false,
+    "cellPeople": {
+      "enabled": false,
+      "maxAgeMs": 500,
+      "holdMs": 1000,
+      "minGoodLooks": 3,
+      "personLabel": "person",
+      "minConfidence": 0.8,
+      "ignoreBelow": 0.1,
+      "personHeightM": 2.0,
+      "marginM": 0.3,
+      "watchArea": {"min": {"x": 0, "y": 0}, "max": {"x": 2, "y": 2}},
+      "calibration": {
+        "version": "example-not-measured",
+        "calibratedOn": "2000-01-01",
+        "maxAgeDays": 30,
+        "camera": {"fx": 300, "fy": 300, "cx": 320, "cy": 240, "width": 640, "height": 480},
+        "position": {"x": 1.0, "y": 1.0, "floorZ": 0.0, "heightM": 3.5},
+        "yawDeg": 0,
+        "witnesses": [{"label": "reference_mark", "x": 2.4, "y": 0.2, "toleranceM": 0.1}]
+      }
+    }
+  }
+}

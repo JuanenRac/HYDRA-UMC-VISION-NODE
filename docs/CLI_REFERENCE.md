@@ -317,11 +317,44 @@ $ hydra-umc-vision-node serve --port 8094
 | `/inference/simulate` | `POST` | JSON body `{"source", "frames", "model", "constraints"}` | Only with `--vision-sim` and `--latency-window` (`409` without the latter): runs 1 to 1000 frames of a simulated source through a fake model (the one named, or the one selected) and records the stage instants in the latency module. `400` for an unknown source or model, a model whose device is not available, or a malformed body (at most 4096 bytes); `409` when no model fits or when another simulation is still running (one at a time; the other routes keep answering). A run has a wall-clock limit, `limits.maxRunSeconds` in the `--vision-sim` file (10 s by default; zero, negative or non-numeric refuses the file): past it the loop stops between two frames and the partial summary comes back with `truncated: true`, `requestedFrames` and `truncatedReason` (a complete run answers `truncated: false`). A frame already being produced is not interrupted, so a run can overshoot by one frame. |
 | `/loopback` | `GET` | — | Only with `--vision-sim` and `loopback.enabled: true` (404 otherwise): the configuration of the reference pipeline, the identity of its detector and the `pose` block (null when absent). |
 | `/detections` | `GET` | — | Only with `--vision-sim`, `loopback.enabled: true` and `loopback.detectionsRoute.enabled: true` (404 otherwise, as shipped): what the last frame of the loopback pipeline found, `{"detections": [{"label", "confidence", "age_ms"}]}`, strongest first. `age_ms` is the time from the capture of the frame to the read; detections older than `loopback.detectionsRoute.maxAgeMs` (2000 by default, 1 to 60000) are not listed, and an empty list means that nothing is in front of the camera or that the knowledge is too old. Simulation only: no camera and no accelerator. |
+| `/cell-people` | `GET` | — | Only with `--vision-sim` and `loopback.cellPeople.enabled: true` (404 otherwise, as shipped). Where the people are, for the observer of the safety zones: `{"schema_version", "evidence": "simulator", "observedAt", "calibration_version", "objects": [{"id", "position", "radiusM"}]}`, or `{"schema_version", "evidence", "error"}` when it cannot see. See "People positions" below. Simulation only. |
 | `/loopback/run` | `POST` | JSON body `{"source" or "stream", "frames"}` | Only with the loopback switch on: runs 1 to 100 frames (10 by default) of one configured source, or of the MJPEG stream of `loopback.streamer`, through the CPU detector and answers a `FrameMeta` and a `DetectionFrame` per frame, and with `loopback.pose.enabled: true` a `PoseEstimate` too (`pose` in each message, `poses` in the summary). `400` for a bad body, an unknown source or a frame that does not fit the contract; `409` when another run is in progress or no streamer is configured; `503` when the stream cannot be read or Pillow is missing. |
 | `/models/registry` | `GET` | — | Only with `registry.enabled: true` in the `--vision-sim` file: the configuration of the model gate and its last answer (`null` until the registry was asked). |
 | `/models/resolve` | `POST` | empty JSON body | Only with the registry switch on: asks the registry of DETECTION-HEF whether the configured model is ready and keeps the answer; `GET /pipeline-status` then carries `modelGate` and the mode follows it. With `registry.reportLoaded: true` (off by default; also `nodeName` and `tokenFile`) the identity of the resolved model is then sent to `POST /models/loaded` of the registry and its verdict is kept as `report`, also shown by `GET /models/registry`. |
 
 `?workspace=` on `/family-status` may only point inside the workspace the server was started with (`400` otherwise), and `POST /validate-frame` answers `400` for a non-positive size or one above 8192x8192x4 / 64 MiB before reading the body.
+
+### People positions for the safety zones (`loopback.cellPeople`, simulation only)
+
+Off unless the block says `"enabled": true`; an example that ships off is `docs/examples/cell-people-sim.example.json`. The frames of `POST /loopback/run`
+feed it. The loopback detector gives one label only, so with it the reference mark is never seen and the answer stays an error: positions come from the
+simulator below, or from a person detector that does not exist yet.
+
+The model is one camera that looks straight down at a flat floor. A person is reported as an upright column of spheres from the floor to `personHeightM`,
+wide enough for every place they could be standing given their box, plus `marginM`.
+
+| field | default | meaning |
+|-------|---------|---------|
+| `watchArea` | required | the rectangle of floor (`min`, `max` with `x`, `y`) that must be all in view up to head height; it has to cover every zone and its approaches |
+| `calibration` | none (every answer is an error) | `version`, `calibratedOn`, `maxAgeDays`, `camera` (`fx`, `fy`, `cx`, `cy`, `width`, `height`), `position` (`x`, `y`, `floorZ`, `heightM`), `yawDeg`, `witnesses` (`label`, `x`, `y`, `toleranceM`; at least one) |
+| `maxAgeMs` | 500 | the oldest picture that counts |
+| `minGoodLooks` | 3 | good pictures in a row needed after the start, a gap or a bad picture |
+| `holdMs` | 1000 | how long a person stays reported after the last picture that showed them |
+| `personLabel` | `person` | the label of the detector |
+| `minConfidence` | 0.8 | under it a possible person is a doubt: the answer is an error |
+| `ignoreBelow` | 0.1 | under it a detection is ignored |
+| `personHeightM` | 2.0 | the height covered |
+| `marginM` | 0.3 | added around each person |
+
+It does not know the zones: whoever writes `watchArea` has to make it cover them. A person outside the picture is not seen. It replaces no physical
+emergency stop, light curtain or scanner, and it is not a certified safety function.
+
+Try it, with HYDRA-UMC-SAFETY-ZONES cloned next to this repository:
+
+```
+python tools/cell_people_sim.py check
+python tools/cell_people_sim.py serve --scenario person_in_zone --port 8094
+```
 
 ### Simulated capture and model selection (`serve --vision-sim FILE`)
 

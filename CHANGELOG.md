@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- **`GET /cell-people` says where the people the camera sees are, for the safety zones (`src/hydra_umc_vision_node/cell_people.py`, `loopback.cellPeople`, off by default, simulation only):** positions in meters in the frame of the zones (the `CellPositions` contract of the SDK, always `"evidence": "simulator"`) from a model of a camera that looks straight down, each person as an upright column that covers the doubt about the height of what the camera sees. It answers an `error`, never an empty cell, without a picture or with an old one, without a calibration or with an expired one, when a reference mark of the floor is not where it should be (covered, dark or moved camera), when something may be a person, when a person is cut by the edge of the picture or when the list of detections is full. `tools/cell_people_sim.py` plays those cases with a simulated detector and checks the chain up to the verdict of HYDRA-UMC-SAFETY-ZONES. No real camera or person detector has been used; it is not a certified safety function and replaces no physical stop.
+
 ## [0.2.6] - Hardening and fixes
 
 - **A web page can no longer use this service through the browser of its own machine:** with no token configured, a page opened on the same computer could point its domain at 127.0.0.1 (DNS rebinding) and read from and post to the API. While the service listens on loopback with no token, a request whose `Host` or `Origin` header does not name this machine now gets `421`; `HYDRA_UMC_VISION_NODE_ALLOWED_HOSTS` lists other names to accept (comma separated). A service with a token is not affected.

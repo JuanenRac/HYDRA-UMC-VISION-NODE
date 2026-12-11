@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from .cell_people import CellPeopleBoard, CellPeopleError, CellPeopleSettings, parse_cell_people
 from .compat_record import CompatibilityRecord
 from .detections_board import DetectionsBoard, DetectionsRouteError, DetectionsRouteSettings, parse_detections_route
 from .contract import ContractError, build_detection_frame, build_frame_meta, build_pose_estimate, check_estimates_match_detections, iso_utc
@@ -46,7 +47,7 @@ DETECTOR_ARCH = "cpu"
 DEFAULT_STREAM_SECONDS = 5.0
 MAX_STREAM_SECONDS = 60.0
 _LABEL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
-_KEYS = {"enabled", "detector", "streamer", "pose", "detectionsRoute"}
+_KEYS = {"enabled", "detector", "streamer", "pose", "detectionsRoute", "cellPeople"}
 _DETECTOR_KEYS = {"threshold", "cell", "minCells", "maxDetections", "label"}
 _STREAMER_KEYS = {"url", "allowRemote", "timeoutSeconds", "maxFrameBytes"}
 
@@ -96,15 +97,21 @@ class LoopbackConfig:
     streamer: StreamerSettings | None
     pose: PoseSettings | None = None
     detections_route: DetectionsRouteSettings | None = None
+    cell_people: CellPeopleSettings | None = None
 
     def describe(self) -> dict:
-        return {"enabled": self.enabled, "detector": self.detector.describe(), "streamer": self.streamer.describe() if self.streamer else None,
+        more = {"cellPeople": self.cell_people.describe()} if self.cell_people else {}
+        return {**more, "enabled": self.enabled, "detector": self.detector.describe(), "streamer": self.streamer.describe() if self.streamer else None,
                 "model": self.detector.identity().to_dict(), "pose": self.pose.describe() if self.pose else None,
                 "detectionsRoute": self.detections_route.describe() if self.detections_route else None}
 
     @property
     def detections_route_on(self) -> bool:
         return self.detections_route is not None and self.detections_route.enabled
+
+    @property
+    def cell_people_on(self) -> bool:
+        return self.cell_people is not None and self.cell_people.enabled
 
     @property
     def pose_on(self) -> bool:
@@ -162,7 +169,11 @@ def parse_loopback_config(config: object) -> LoopbackConfig | None:
         route = parse_detections_route(config.get("detectionsRoute"))
     except DetectionsRouteError as error:
         raise LoopbackError(str(error)) from None
-    return LoopbackConfig(enabled, detector, streamer, pose, route)
+    try:
+        people = parse_cell_people(config.get("cellPeople"))
+    except CellPeopleError as error:
+        raise LoopbackError(str(error)) from None
+    return LoopbackConfig(enabled, detector, streamer, pose, route, people)
 
 
 # ---------------------------------------------------------------------------------------------------------------- detector
@@ -332,6 +343,7 @@ def run_loopback(
     recorder: LatencyRecorder | None = None,
     clock: Callable[[], float] = time.monotonic,
     board: DetectionsBoard | None = None,
+    people: CellPeopleBoard | None = None,
 ) -> dict[str, Any]:
     """Run the detector over `items` (frame, frame id, capture instant in epoch seconds, session id) and publish nothing but the messages
     of the contract: the answer lists, per frame, its `FrameMeta` and its `DetectionFrame`. At most `limit` frames."""
@@ -368,6 +380,8 @@ def run_loopback(
                 pass
         if board is not None:
             board.record(detections, captured_at)
+        if people is not None:
+            people.record(detections, captured_at, frame.width, frame.height, truncated=len(detections) >= config.detector.max_detections)
         total += len(detections)
         entry = {"meta": meta, "detections": result}
         if pose_message is not None:
