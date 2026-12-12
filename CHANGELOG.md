@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **No path into a user profile in the changelog:** the notes of an earlier version quoted the workspace folder of one computer; they now say `<workspace-root>` or describe it.
+
 - **`GET /cell-people` says where the people the camera sees are, for the safety zones (`src/hydra_umc_vision_node/cell_people.py`, `loopback.cellPeople`, off by default, simulation only):** positions in meters in the frame of the zones (the `CellPositions` contract of the SDK, always `"evidence": "simulator"`) from a model of a camera that looks straight down, each person as an upright column that covers the doubt about the height of what the camera sees. It answers an `error`, never an empty cell, without a picture or with an old one, without a calibration or with an expired one, when a reference mark of the floor is not where it should be (covered, dark or moved camera), when something may be a person, when a person is cut by the edge of the picture or when the list of detections is full. `tools/cell_people_sim.py` plays those cases with a simulated detector and checks the chain up to the verdict of HYDRA-UMC-SAFETY-ZONES. No real camera or person detector has been used; it is not a certified safety function and replaces no physical stop.
 
 ## [0.2.6] - Hardening and fixes
@@ -171,7 +173,7 @@ CM5 systemd unit already runs, non-root. Also added a real `mem_limit` (mirrorin
 
 - `docs/CLI_REFERENCE.md`'s own real captured CLI/HTTP output examples
   named this machine's real local checkout path outright
-  (`C:\Users\juane\Documents\GitHub`) - replaced with `<workspace-root>`
+  (a path into a user profile) - replaced with `<workspace-root>`
   throughout, keeping every example's actual output format unchanged.
 
 ## [0.0.7]
