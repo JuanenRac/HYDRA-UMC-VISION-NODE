@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **No workflow runs on a timer any more:** the scheduled triggers (and the notice sent to the central dashboard, where there was one) are removed, so GitHub Actions only works on the software of this repository when it changes or when a person starts it.
+
 - **No path into a user profile in the changelog:** the notes of an earlier version quoted the workspace folder of one computer; they now say `<workspace-root>` or describe it.
 
 - **`GET /cell-people` says where the people the camera sees are, for the safety zones (`src/hydra_umc_vision_node/cell_people.py`, `loopback.cellPeople`, off by default, simulation only):** positions in meters in the frame of the zones (the `CellPositions` contract of the SDK, always `"evidence": "simulator"`) from a model of a camera that looks straight down, each person as an upright column that covers the doubt about the height of what the camera sees. It answers an `error`, never an empty cell, without a picture or with an old one, without a calibration or with an expired one, when a reference mark of the floor is not where it should be (covered, dark or moved camera), when something may be a person, when a person is cut by the edge of the picture or when the list of detections is full. `tools/cell_people_sim.py` plays those cases with a simulated detector and checks the chain up to the verdict of HYDRA-UMC-SAFETY-ZONES. No real camera or person detector has been used; it is not a certified safety function and replaces no physical stop.
