@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The lock of the shared tools records the current text of `tools/status_lights.py` and `tools/universal_readme_check.py`.
 - The name and e-mail of the author are now in the file headers.
 
 ## [0.2.7] - Where the camera sees people, for the safety zones, and no scheduled workflows
