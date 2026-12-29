@@ -1,0 +1,27 @@
+{
+  "screens": [
+    {
+      "file": "family.png",
+      "alt": {
+        "en": "Family status",
+        "es": "Estado de la familia",
+        "fr": "État de la famille",
+        "it": "Stato della famiglia",
+        "de": "Familienstatus",
+        "zh": "系列状态",
+        "ja": "ファミリーの状態",
+        "pt": "Estado da família"
+      },
+      "caption": {
+        "en": "`family-status` reads the four services of the node and reports their version and maturity.",
+        "es": "`family-status` lee los cuatro servicios del nodo e informa de su versión y madurez.",
+        "fr": "`family-status` lit les quatre services du nœud et indique leur version et leur maturité.",
+        "it": "`family-status` legge i quattro servizi del nodo e ne riporta versione e maturità.",
+        "de": "`family-status` liest die vier Dienste des Knotens und meldet Version und Reifegrad.",
+        "zh": "`family-status` 读取该节点的四个服务并报告其版本和成熟度。",
+        "ja": "`family-status` はノードの 4 つのサービスを読み取り、バージョンと成熟度を報告します。",
+        "pt": "`family-status` lê os quatro serviços do nó e indica a versão e a maturidade de cada um."
+      }
+    }
+  ]
+}
