@@ -26,7 +26,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-> **Stato di sicurezza (safety e security):** questo ecosistema non è un sistema di sicurezza certificato. Non esiste ancora un percorso E-STOP hardware, né limiti o interblocchi imposti dal firmware, né un comando di movimento verificato; le immagini firmware sono controllate con CRC-32 e una firma Ed25519, e una compilazione di rilascio rifiuta le chiavi di sviluppo pubblicate (i bootloader di URTC dietro il relè non usano più una chiave condivisa: la scheda principale verifica un record Ed25519 rispetto a una tabella di chiavi pubbliche, e una scheda di espansione installa un'immagine solo se la scheda principale le ha confermato proprio quell'immagine); TLS e TLS reciproco sono opzionali e disattivati per impostazione predefinita; nessuna scheda propria è stata ancora assemblata o provata. Leggi la [base di sicurezza](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/SECURITY_BASELINE.md) e il [modello delle minacce](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/THREAT_MODEL.md) prima di fidarti di qualsiasi affermazione qui per la sicurezza di una persona.
+> **Stato di sicurezza (safety e security):** questo ecosistema non è un sistema di sicurezza certificato. Non esiste ancora un percorso E-STOP hardware, né limiti o interblocchi imposti dal firmware; i comandi di movimento hanno mosso macchine reali solo su una stampante 3D e una macchina pick and place (non su una CNC né su un laser), e nessun arresto qui è una funzione di sicurezza; le immagini firmware sono controllate con CRC-32 e una firma Ed25519, e una compilazione di rilascio rifiuta le chiavi di sviluppo pubblicate (i bootloader di URTC dietro il relè non usano più una chiave condivisa: la scheda principale verifica un record Ed25519 rispetto a una tabella di chiavi pubbliche, e una scheda di espansione installa un'immagine solo se la scheda principale le ha confermato proprio quell'immagine); TLS e TLS reciproco sono opzionali e disattivati per impostazione predefinita; nessuna scheda propria è stata ancora assemblata o provata. Leggi la [base di sicurezza](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/SECURITY_BASELINE.md) e il [modello delle minacce](https://github.com/JuanenRac/HYDRA-UMC-DOCS/blob/main/docs/THREAT_MODEL.md) prima di fidarti di qualsiasi affermazione qui per la sicurezza di una persona.
 
 ---
 
@@ -156,6 +156,16 @@ Nessuno dei 5 progetti contiene cartelle `hardware/` o `firmware/`: CM5 + Hailo-
 * **Un checkout fratello mancante è un "not found" reale e onesto, non un crash.** Un parent di integrazione non può davvero sapere se uno sviluppatore ha tutti e 4 i figli effettivamente checkoutati in locale - `manifest.py` restituisce `None` per ogni modalità di errore reale (repo mancante, file mancante, JSON malformato) così che `family-status` possa segnalarlo chiaramente invece di sollevare un'eccezione.
 * **Perché il rilevamento della modalità degradata è diviso in una sonda e una funzione di decisione pura.** `camera_available()`/`accelerator_available()` di `hardware.py` sono le uniche parti che toccano mai hardware reale (un device node Linux); `determine_mode()`/`active_stages()` accettano semplici booleani e contengono la vera logica decisionale. Questa separazione è ciò che permette di testare ogni combinazione hardware reale (completa, senza fotocamera, senza acceleratore, senza alcun hardware) direttamente e in modo deterministico, senza simulare un filesystem né avere bisogno di hardware CM5+Hailo-8 reale per dimostrare che la logica è corretta.
 * **Perché la validazione del frame controlla solo la struttura, non il contenuto dei pixel.** Rilevare un buffer troncato/sovradimensionato o uno sospettosamente uniforme (un sensore bloccato, una cattura vuota) è una validazione reale, utile e indipendente dall'hardware che non richiede alcuna immagine di riferimento né alcuna fotocamera per essere testata onestamente. Decidere se il CONTENUTO reale di un frame sembra sbagliato (sfocatura, esposizione, una vera metrica di qualità visiva) è un problema fondamentalmente diverso e molto più difficile che richiederebbe frame reali catturati per calibrarsi - esplicitamente fuori dall'ambito di questa v0.
+
+## 🖼️ Schermate
+
+Catturate su un banco di prova con dati di esempio inventati e senza alcuna installazione reale dietro.
+
+<p align="center">
+  <img src="images/screenshots/family.png" alt="Stato della famiglia" width="100%">
+</p>
+
+<p align="center"><em>`family-status` legge i quattro servizi del nodo e ne riporta versione e maturità.</em></p>
 
 ## 🚀 Avvio rapido
 
@@ -315,7 +325,7 @@ HYDRA-UMC-VISION-NODE/
 │   └── compat_record.py         Con cosa è stato prodotto un insieme di rilevamenti (modello, versione, SHA-256, architettura) e se è ancora valido
 ├── tests/                       Test reali: lettura manifesto, stato famiglia, pipeline, frame, hardware, api, CLI, posa
 ├── docs/                        Documentazione e riferimento API
-├── images/                      Media e diagrammi
+├── images/                      Banner e schermate del README
 ├── systemd/                     unità di servizio
 ├── tools/                       strumenti del progetto e controlli della CI
 ├── .github/                     workflow di CI e modelli di segnalazione

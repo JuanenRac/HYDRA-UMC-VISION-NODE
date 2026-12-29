@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- A screenshot of the command line in the README, in the eight languages, from a real run with made-up sample data.
+
 ### Changed
 
 - The lock of the shared tools records the current text of `tools/status_lights.py` and `tools/universal_readme_check.py`.
