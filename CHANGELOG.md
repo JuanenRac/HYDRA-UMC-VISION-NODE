@@ -8,6 +8,9 @@
 
 ### Changed
 
+- The README files in the eight languages state the current number of automated tests, 727.
+- The identity module is the current shared copy.
+- The headers of the host guard are typed, so the type check passes.
 - The lock of the shared tools records the current text of `tools/status_lights.py` and `tools/universal_readme_check.py`.
 - The name and e-mail of the author are now in the file headers.
 
