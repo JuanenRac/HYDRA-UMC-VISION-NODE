@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.8] - Command line screenshot and shared checks
+
 ### Added
 
 - A screenshot of the command line in the README, in the eight languages, from a real run with made-up sample data.
