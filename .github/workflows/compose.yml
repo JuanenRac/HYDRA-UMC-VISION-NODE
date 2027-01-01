@@ -25,6 +25,8 @@ jobs:
         env:
           HYDRA_UMC_VISION_NODE_TOKEN: ci-placeholder-token-0123456789abcdef
           HYDRA_UMC_SAFETY_ZONES_TOKEN: ci-placeholder-zones-token-0123456789
+          HYDRA_UMC_VISION_STREAMER_TOKEN: ci-placeholder-streamer-token-0123456789
+          HYDRA_UMC_VISUAL_SERVOING_TOKEN: ci-placeholder-servoing-token-0123456789
           HYDRA_UMC_ZONES_FILE: ./docker-compose.yml
         run: docker compose -f docker-compose.yml config --quiet
   stack:
@@ -55,6 +57,8 @@ jobs:
         env:
           HYDRA_UMC_VISION_NODE_TOKEN: ci-placeholder-token-0123456789abcdef
           HYDRA_UMC_SAFETY_ZONES_TOKEN: ci-placeholder-zones-token-0123456789
+          HYDRA_UMC_VISION_STREAMER_TOKEN: ci-placeholder-streamer-token-0123456789
+          HYDRA_UMC_VISUAL_SERVOING_TOKEN: ci-placeholder-servoing-token-0123456789
           HYDRA_UMC_ZONES_FILE: ./docker-compose.yml
         run: docker compose build
       - name: Start the node alone and probe its API
@@ -62,6 +66,8 @@ jobs:
         env:
           HYDRA_UMC_VISION_NODE_TOKEN: ci-placeholder-token-0123456789abcdef
           HYDRA_UMC_SAFETY_ZONES_TOKEN: ci-placeholder-zones-token-0123456789
+          HYDRA_UMC_VISION_STREAMER_TOKEN: ci-placeholder-streamer-token-0123456789
+          HYDRA_UMC_VISUAL_SERVOING_TOKEN: ci-placeholder-servoing-token-0123456789
           HYDRA_UMC_ZONES_FILE: ./docker-compose.yml
         run: |
           docker compose up --detach --no-deps --wait --wait-timeout 300 vision-node
@@ -73,6 +79,8 @@ jobs:
         env:
           HYDRA_UMC_VISION_NODE_TOKEN: ci-placeholder-token-0123456789abcdef
           HYDRA_UMC_SAFETY_ZONES_TOKEN: ci-placeholder-zones-token-0123456789
+          HYDRA_UMC_VISION_STREAMER_TOKEN: ci-placeholder-streamer-token-0123456789
+          HYDRA_UMC_VISUAL_SERVOING_TOKEN: ci-placeholder-servoing-token-0123456789
           HYDRA_UMC_ZONES_FILE: ./docker-compose.yml
         run: docker compose logs --no-color --tail 80
       - name: Stop the stack
@@ -80,5 +88,7 @@ jobs:
         env:
           HYDRA_UMC_VISION_NODE_TOKEN: ci-placeholder-token-0123456789abcdef
           HYDRA_UMC_SAFETY_ZONES_TOKEN: ci-placeholder-zones-token-0123456789
+          HYDRA_UMC_VISION_STREAMER_TOKEN: ci-placeholder-streamer-token-0123456789
+          HYDRA_UMC_VISUAL_SERVOING_TOKEN: ci-placeholder-servoing-token-0123456789
           HYDRA_UMC_ZONES_FILE: ./docker-compose.yml
         run: docker compose down --volumes --remove-orphans

@@ -19,7 +19,9 @@ from __future__ import annotations
 import math
 import re
 import threading
+import time
 from collections import deque
+from collections.abc import Callable
 
 from .pipeline import DEFAULT_STAGES
 from hydra_umc_vision_node.finite import is_finite
@@ -43,12 +45,14 @@ def percentile(sorted_values: list[float], fraction: float) -> float:
 
 
 class LatencyRecorder:
-    def __init__(self, window: int = DEFAULT_WINDOW) -> None:
+    def __init__(self, window: int = DEFAULT_WINDOW, clock: Callable[[], float] = time.monotonic) -> None:
         if isinstance(window, bool) or not isinstance(window, int) or not 1 <= window <= MAX_WINDOW:
             raise LatencyError(f"window must be an integer from 1 to {MAX_WINDOW}, got {window!r}")
         self._window = window
         self._lock = threading.Lock()
         self._frames: dict[str, dict[str, deque[float]]] = {}
+        self._clock = clock
+        self._recorded_at: dict[str, float] = {}
 
     def record(self, camera: object, stamps: object) -> dict[str, float]:
         """Stores one frame. `stamps` maps stage names to instants in seconds; the first stage must be capture.
@@ -83,11 +87,14 @@ class LatencyRecorder:
             per_stage = self._frames.setdefault(camera, {})
             for name, ms in durations.items():
                 per_stage.setdefault(name, deque(maxlen=self._window)).append(ms)
+            self._recorded_at[camera] = self._clock()
         return durations
 
     def snapshot(self) -> dict:
         with self._lock:
             copy = {camera: {stage: sorted(values) for stage, values in stages.items()} for camera, stages in self._frames.items()}
+            now = self._clock()
+            ago = {camera: max(0, int(round((now - at) * 1000))) for camera, at in sorted(self._recorded_at.items())}
         cameras: dict[str, dict] = {}
         for camera, stages in sorted(copy.items()):
             cameras[camera] = {
@@ -100,4 +107,8 @@ class LatencyRecorder:
                 for stage, values in stages.items()
                 if values
             }
-        return {"window": self._window, "cameras": cameras}
+        answer: dict = {"window": self._window, "cameras": cameras}
+        if cameras:
+            # how long ago each camera last recorded a frame: old figures are not the present
+            answer["lastRecordedAgoMs"] = ago
+        return answer

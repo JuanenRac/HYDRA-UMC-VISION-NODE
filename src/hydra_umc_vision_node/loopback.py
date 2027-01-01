@@ -49,7 +49,9 @@ MAX_STREAM_SECONDS = 60.0
 _LABEL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _KEYS = {"enabled", "detector", "streamer", "pose", "detectionsRoute", "cellPeople"}
 _DETECTOR_KEYS = {"threshold", "cell", "minCells", "maxDetections", "label"}
-_STREAMER_KEYS = {"url", "allowRemote", "timeoutSeconds", "maxFrameBytes"}
+_STREAMER_KEYS = {"url", "allowRemote", "timeoutSeconds", "maxFrameBytes", "tokenFile"}
+MAX_CAPTURE_TS_MS = 4_102_444_800_000  # 2100-01-01: a stamp beyond it is not an instant
+_DIGITS = re.compile(r"[0-9]{1,20}")
 
 
 class LoopbackError(ValueError):
@@ -85,9 +87,11 @@ class StreamerSettings:
     path: str
     timeout_seconds: float
     max_frame_bytes: int
+    token_file: str | None = None
 
     def describe(self) -> dict:
-        return {"url": f"http://{self.host}:{self.port}{self.path}", "timeoutSeconds": self.timeout_seconds, "maxFrameBytes": self.max_frame_bytes}
+        return {"url": f"http://{self.host}:{self.port}{self.path}", "timeoutSeconds": self.timeout_seconds, "maxFrameBytes": self.max_frame_bytes,
+                "tokenFile": bool(self.token_file)}
 
 
 @dataclass(frozen=True)
@@ -159,8 +163,11 @@ def parse_loopback_config(config: object) -> LoopbackConfig | None:
         seconds = raw.get("timeoutSeconds", DEFAULT_STREAM_SECONDS)
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not is_finite(seconds) or not 0 < seconds <= MAX_STREAM_SECONDS:
             raise LoopbackError(f"loopback.streamer.timeoutSeconds must be a number above 0 and at most {MAX_STREAM_SECONDS:g}")
+        token_file = raw.get("tokenFile")
+        if token_file is not None and (not isinstance(token_file, str) or not token_file.strip()):
+            raise LoopbackError("loopback.streamer.tokenFile is the path of a file that holds the bearer token")
         streamer = StreamerSettings(endpoint.host, endpoint.port, endpoint.path, float(seconds),
-                                    _bounded_int(raw, "maxFrameBytes", MAX_SOURCE_FRAME_BYTES, 1024, MAX_SOURCE_FRAME_BYTES))
+                                    _bounded_int(raw, "maxFrameBytes", MAX_SOURCE_FRAME_BYTES, 1024, MAX_SOURCE_FRAME_BYTES), token_file)
     try:
         pose = parse_pose_config(config.get("pose"))
     except PoseError as error:
@@ -277,13 +284,54 @@ def _boundary(content_type: str) -> str:
     return match.group(1)
 
 
+def _stream_headers(settings: StreamerSettings) -> dict[str, str]:
+    """The request headers; the token is read from `tokenFile` at the moment of the request and never kept or shown."""
+    headers = {"Accept": "multipart/x-mixed-replace"}
+    if settings.token_file:
+        try:
+            with open(settings.token_file, encoding="utf-8-sig") as handle:  # a byte order mark is not part of the token
+                token = handle.read(4096).strip()
+        except (OSError, UnicodeDecodeError):
+            raise StreamUnavailable("the token file of the stream cannot be read") from None
+        if not token or not token.isascii() or not token.isprintable():
+            raise StreamUnavailable("the token file of the stream does not hold a token")
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _read_part(response: http.client.HTTPResponse, settings: StreamerSettings) -> StreamPart | None:
+    """The headers and the picture of one part, or None when the stream ended inside it."""
+    headers: dict[str, str] = {}
+    for _ in range(32):
+        raw = response.fp.readline(1024)  # type: ignore[union-attr]
+        if raw in (b"\r\n", b"\n", b""):
+            break
+        name, _, value = raw.decode("latin-1").partition(":")
+        headers[name.strip().lower()] = value.strip()
+    try:
+        size = int(headers.get("content-length", ""))
+    except ValueError:
+        raise StreamUnavailable("a part of the stream has no Content-Length") from None
+    if not 0 < size <= settings.max_frame_bytes:
+        raise StreamUnavailable(f"a part of the stream holds {size} bytes: at most {settings.max_frame_bytes} are read")
+    jpeg = response.read(size)
+    if len(jpeg) != size:
+        return None
+    stamp = headers.get("x-capture-ts", "")
+    capture_ts_ms = int(stamp) if _DIGITS.fullmatch(stamp) else None
+    if capture_ts_ms is not None and capture_ts_ms > MAX_CAPTURE_TS_MS:
+        raise StreamUnavailable("a part of the stream announces a capture instant that is not a time")
+    return StreamPart(jpeg, headers.get("x-frame-id") or None, headers.get("x-session-id") or None, capture_ts_ms)
+
+
 def read_stream(settings: StreamerSettings, limit: int, clock: Callable[[], float] = time.monotonic) -> Iterator[StreamPart]:
     """At most `limit` parts of the MJPEG stream, within `settings.timeout_seconds` in total."""
     deadline = clock() + settings.timeout_seconds
+    headers = _stream_headers(settings)
     connection = http.client.HTTPConnection(settings.host, settings.port, timeout=settings.timeout_seconds)
     try:
         try:
-            connection.request("GET", settings.path, headers={"Accept": "multipart/x-mixed-replace"})
+            connection.request("GET", settings.path, headers=headers)
             response = connection.getresponse()
         except (OSError, http.client.HTTPException) as error:
             raise StreamUnavailable(f"the stream cannot be reached: {type(error).__name__}") from None
@@ -300,24 +348,13 @@ def read_stream(settings: StreamerSettings, limit: int, clock: Callable[[], floa
                 break
             if not line.strip().startswith(marker):
                 continue
-            headers: dict[str, str] = {}
-            for _ in range(32):
-                raw = response.fp.readline(1024)  # type: ignore[union-attr]
-                if raw in (b"\r\n", b"\n", b""):
-                    break
-                name, _, value = raw.decode("latin-1").partition(":")
-                headers[name.strip().lower()] = value.strip()
             try:
-                size = int(headers.get("content-length", ""))
-            except ValueError:
-                raise StreamUnavailable("a part of the stream has no Content-Length") from None
-            if not 0 < size <= settings.max_frame_bytes:
-                raise StreamUnavailable(f"a part of the stream holds {size} bytes: at most {settings.max_frame_bytes} are read")
-            jpeg = response.read(size)
-            if len(jpeg) != size:
+                part = _read_part(response, settings)
+            except (OSError, http.client.HTTPException) as error:
+                raise StreamUnavailable(f"the stream stopped in the middle of a picture: {type(error).__name__}") from None
+            if part is None:
                 break
-            stamp = headers.get("x-capture-ts", "")
-            yield StreamPart(jpeg, headers.get("x-frame-id") or None, headers.get("x-session-id") or None, int(stamp) if stamp.isdigit() else None)
+            yield part
             produced += 1
     finally:
         connection.close()
@@ -344,6 +381,8 @@ def run_loopback(
     clock: Callable[[], float] = time.monotonic,
     board: DetectionsBoard | None = None,
     people: CellPeopleBoard | None = None,
+    simulated: bool = True,
+    wall_clock: Callable[[], float] = time.time,
 ) -> dict[str, Any]:
     """Run the detector over `items` (frame, frame id, capture instant in epoch seconds, session id) and publish nothing but the messages
     of the contract: the answer lists, per frame, its `FrameMeta` and its `DetectionFrame`. At most `limit` frames."""
@@ -356,7 +395,8 @@ def run_loopback(
     for sequence, (frame, frame_id, captured_at, session_id) in enumerate(items):
         if sequence >= limit:
             break
-        stamps = {"capture": clock()}
+        # the capture instant on the clock of the stages: a frame that arrives late counts its age in the total
+        stamps = {"capture": clock() - max(0.0, wall_clock() - captured_at)}
         capture_ts = iso_utc(captured_at)
         try:
             meta = build_frame_meta(frame_id, capture_ts, frame.width, frame.height, _pixel_format(frame.channels),
@@ -378,8 +418,8 @@ def run_loopback(
                 recorder.record(f"loopback-{source_id}"[:64], stamps)
             except LatencyError:
                 pass
-        if board is not None:
-            board.record(detections, captured_at)
+        if board is not None and (not simulated or board.accept_simulated):
+            board.record(detections, captured_at, source_id, simulated)
         if people is not None:
             people.record(detections, captured_at, frame.width, frame.height, truncated=len(detections) >= config.detector.max_detections)
         total += len(detections)

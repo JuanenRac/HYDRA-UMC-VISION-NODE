@@ -15,6 +15,7 @@ themselves are the only thing that travels over HTTP.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -112,16 +113,33 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         elif path == "/loopback" and self._loopback_on():
             _write_json(self, 200, {"simulated": True, **self.server.vision.loopback.describe()})  # type: ignore[union-attr]
         elif path == "/detections" and self.server.detections_board is not None:
-            _write_json(self, 200, self.server.detections_board.snapshot())
+            self._handle_detections()
         elif path == "/cell-people" and self.server.cell_people is not None:
             _write_json(self, 200, self.server.cell_people.snapshot())
         elif path == "/models/registry" and self._registry_on():
-            gate = self.server.model_gate
-            _write_json(self, 200, {"config": self.server.vision.registry.describe(), "last": gate.describe() if gate else None, "report": self.server.model_report})  # type: ignore[union-attr]
+            self.server.refresh_model_gate()
+            _write_json(self, 200, {"config": self.server.vision.registry.describe(), "last": self.server.describe_gate(), "report": self.server.model_report})  # type: ignore[union-attr]
         elif path == "/stats":
             _write_json(self, 200, {"workspace": str(self.server.workspace)})
         else:
             _write_error(self, 404, "not found")
+
+    def _handle_detections(self) -> None:
+        board = self.server.detections_board
+        assert board is not None
+        state, body, headers = board.read()
+        if state != "ok":
+            why = "no frame has been seen yet" if state == "never" else "the last frame is too old"
+            _write_json(self, 503, {"error": why, "state": state})
+            return
+        data = json.dumps(body).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
 
     def _loopback_on(self) -> bool:
         vision = self.server.vision
@@ -161,11 +179,13 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         camera = camera_available()
         accelerator = accelerator_available()
         registry = self.server.vision.registry if self.server.vision is not None else None
+        if self._registry_on():
+            self.server.refresh_model_gate()
         mode = determine_mode(camera, accelerator, mode_allowed(registry, self.server.model_gate))
         runnable, skipped = active_stages(manifest, mode)
         answer = pipeline_status_dict(manifest, camera, accelerator, mode.value, [s.name for s in runnable], [s.name for s in skipped])
         if self._registry_on():
-            answer["modelGate"] = self.server.model_gate.describe() if self.server.model_gate else {"state": "not_asked", "ready": False}
+            answer["modelGate"] = self.server.describe_gate() or {"state": "not_asked", "ready": False}
         _write_json(self, 200, answer)
 
     def do_POST(self) -> None:  # noqa: N802
@@ -227,9 +247,8 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
             return
         registry = self.server.vision.registry  # type: ignore[union-attr]
         assert registry is not None
-        self.server.model_gate = resolve_model(registry)
-        self.server.model_report = report_loaded(registry, self.server.model_gate)
-        _write_json(self, 200, {"config": registry.describe(), **self.server.model_gate.describe(), "report": self.server.model_report})
+        gate = self.server.ask_registry()
+        _write_json(self, 200, {"config": registry.describe(), **gate.describe(), "report": self.server.model_report})
 
     def _handle_loopback_run(self) -> None:
         """Run the reference pipeline: {"source": name} or {"stream": true}, and "frames" (1 to 100, default 10)."""
@@ -240,6 +259,7 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
         assert vision is not None and vision.loopback is not None
         wanted = body.get("source")
         use_stream = body.get("stream") is True
+        simulated = not use_stream
         if use_stream == (wanted is not None):
             _write_error(self, 400, "give exactly one of source (a name of GET /sources) or stream: true")
             return
@@ -262,7 +282,7 @@ class Handler(HostGuardMixin, HealthRouteMixin, MetricsHandlerMixin, BaseHTTPReq
                     return
                 items = source_items(source, count)
                 label = source.name
-            result = run_loopback(items, vision.loopback, label, frames, self.server.latency, board=self.server.detections_board, people=self.server.cell_people)
+            result = run_loopback(items, vision.loopback, label, frames, self.server.latency, board=self.server.detections_board, people=self.server.cell_people, simulated=simulated)
         except StreamUnavailable as error:
             _write_error(self, 503, str(error))
             return
@@ -444,6 +464,10 @@ class VisionNodeServer(BoundedThreadingHTTPServer):
         super().__init__(address, Handler)
         # the last answer of the model registry (registry_gate.py); None until it was asked
         self.model_gate: GateResult | None = None
+        # when that answer was obtained, on a monotonic clock that tests replace
+        self.model_gate_at = 0.0
+        self.gate_clock: Callable[[], float] = time.monotonic
+        self.gate_lock = threading.Lock()
         # what the registry answered to the report of the loaded model (registry_gate.report_loaded)
         self.model_report: dict = {"state": "off"}
         # turns a JPEG of the MJPEG stream into pixels (loopback.py); replaceable, so the route is tested without Pillow
@@ -456,7 +480,7 @@ class VisionNodeServer(BoundedThreadingHTTPServer):
         self.detections_board: DetectionsBoard | None = None
         if vision is not None and vision.loopback is not None and vision.loopback.detections_route_on:
             assert vision.loopback.detections_route is not None
-            self.detections_board = DetectionsBoard(vision.loopback.detections_route.max_age_ms)
+            self.detections_board = DetectionsBoard(vision.loopback.detections_route.max_age_ms, accept_simulated=vision.loopback.detections_route.accept_simulated)
         # where the people are, for the safety zones (cell_people.py, simulation only); None (the default) leaves GET /cell-people answering 404
         self.cell_people: CellPeopleBoard | None = None
         if vision is not None and vision.loopback is not None and vision.loopback.cell_people_on:
@@ -470,3 +494,30 @@ class VisionNodeServer(BoundedThreadingHTTPServer):
         # empty means no token (loopback only; see access.py)
         self.token = token
         self.workspace = workspace
+
+    def ask_registry(self) -> GateResult:
+        """Ask the registry now, keep the answer with its instant and report the loaded model."""
+        assert self.vision is not None and self.vision.registry is not None
+        registry = self.vision.registry
+        gate = resolve_model(registry)
+        self.model_gate, self.model_gate_at = gate, self.gate_clock()
+        self.model_report = report_loaded(registry, gate)
+        return gate
+
+    def refresh_model_gate(self) -> None:
+        """Ask again when the kept answer is older than `refreshSeconds`: a "ready" is not good forever. Nothing is asked before the first question."""
+        if self.model_gate is None or self.vision is None or self.vision.registry is None:
+            return
+        if self.gate_clock() - self.model_gate_at < self.vision.registry.refresh_seconds:
+            return
+        # one thread asks; the others wait for its answer instead of reading the expired one
+        with self.gate_lock:
+            if self.gate_clock() - self.model_gate_at >= self.vision.registry.refresh_seconds:
+                self.ask_registry()
+
+    def describe_gate(self) -> dict | None:
+        """The last answer of the registry with its age, or None when it was never asked."""
+        gate = self.model_gate
+        if gate is None:
+            return None
+        return {**gate.describe(), "ageSeconds": max(0, int(self.gate_clock() - self.model_gate_at))}

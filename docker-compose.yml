@@ -61,6 +61,16 @@ services:
     ports:
       - "8100:8100"
     command: ["stream", "serve", "--device", "0", "--addr", "0.0.0.0", "--port", "8100"]
+    environment:
+      # the streamer refuses a non-loopback bind without a token of at least 16 characters
+      HYDRA_UMC_VISION_STREAMER_TOKEN: ${HYDRA_UMC_VISION_STREAMER_TOKEN:?set HYDRA_UMC_VISION_STREAMER_TOKEN}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   detection-hef:
     build: ../HYDRA-UMC-DETECTION-HEF
@@ -71,6 +81,13 @@ services:
       # Optional: create a registry.json in that repo and mount it at
       # /etc/hydra-umc-detection-hef/registry.json. Mounting a path that does
       # not exist makes Docker create a directory there and the service fail.
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/stats', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     # Serves the curated library of compiled YOLO .hef models that
     # vision-node loads onto the Hailo-8 NPU. Real HTTP API (stdlib
     # http.server) on 8093, matching the real CM5 systemd unit - see
@@ -81,6 +98,7 @@ services:
     build: ../HYDRA-UMC-SAFETY-ZONES
     image: hydra-umc-safety-zones:latest
     container_name: hydra-umc-safety-zones
+    restart: unless-stopped            # its image carries its own HEALTHCHECK
     # Real-time 3D intrusion detection - triggers CAN E-STOP through
     # vision-node when a Warning/Danger zone is breached. Real HTTP API
     # (stdlib http.server) on 8108, matching the real CM5 systemd unit.
@@ -102,6 +120,15 @@ services:
       # the safety verdict is asked of the zone service over the compose network, with the token it requires
       HYDRA_UMC_SAFETY_ZONES_URL: http://safety-zones:8108
       HYDRA_UMC_SAFETY_ZONES_TOKEN: ${HYDRA_UMC_SAFETY_ZONES_TOKEN:?set HYDRA_UMC_SAFETY_ZONES_TOKEN}
+      # the token this service asks of its own callers: it refuses a non-loopback bind without one
+      HYDRA_UMC_VISUAL_SERVOING_TOKEN: ${HYDRA_UMC_VISUAL_SERVOING_TOKEN:?set HYDRA_UMC_VISUAL_SERVOING_TOKEN}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8116/stats', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     # Turns Hailo-8 visual feedback into real-time kinematic pose
     # corrections consumed by the HYDRA-UMC core (STM32H745). Real HTTP
     # API (stdlib http.server) on 8116 today, matching the real CM5

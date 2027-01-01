@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from hydra_umc_vision_node import api as node_api
 from hydra_umc_vision_node import main as node_main
 
 
@@ -27,6 +28,8 @@ class RecordingServer:
     def __init__(self, address, workspace, token, **kwargs):
         self.address, self.workspace, self.token, self.kwargs = address, workspace, token, kwargs
         self.closed = False
+        self.vision = kwargs.get("vision")
+        self.gate_clock = lambda: 0.0
         RecordingServer.built.append(self)
 
     def serve_forever(self):
@@ -174,8 +177,10 @@ def test_serve_with_the_simulation_says_what_is_on_and_asks_the_registry(monkeyp
     registry = SimpleNamespace(enabled=True, model_name="yolo", target_arch="hailo8")
     vision = SimpleNamespace(hardware=None, registry=registry, loopback=SimpleNamespace(enabled=True))
     monkeypatch.setattr(node_main, "load_vision_config", lambda _path: vision)
-    monkeypatch.setattr(node_main, "resolve_model", lambda reg: SimpleNamespace(state="ready"))
-    monkeypatch.setattr(node_main, "report_loaded", lambda reg, gate: {"gate": gate.state})
+    monkeypatch.setattr(node_api, "resolve_model", lambda reg: SimpleNamespace(state="ready"))
+    monkeypatch.setattr(node_api, "report_loaded", lambda reg, gate: {"gate": gate.state})
+    # the fake server asks the registry the way the real one does
+    monkeypatch.setattr(RecordingServer, "ask_registry", node_api.VisionNodeServer.ask_registry, raising=False)
     assert serve("--workspace", str(tmp_path), "--vision-sim", "ignored.json") == 0
     built = server[0]
     assert built.model_gate.state == "ready" and built.model_report == {"gate": "ready"}

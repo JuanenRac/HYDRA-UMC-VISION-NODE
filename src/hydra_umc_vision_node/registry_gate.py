@@ -9,7 +9,9 @@ When the gate is on, the node asks the registry (`GET /registry/load?name=...&ta
 architecture of the device written in the canonical form of the registry (the Hailo runtime reports `HAILO8`, the registry says `hailo8`). The
 node reaches the full mode only when the registry answers `isReady: true`: a model that is missing, whose file does not match its checksum, that was
 compiled for another chip, or a registry that does not answer, all keep the node out of it. The answer is remembered, with the identity of the model
-(name, version, SHA-256, architecture) that DETECTION-HEF reports, so that the node can say which model it is going to run.
+(name, version, SHA-256, architecture) that DETECTION-HEF reports, so that the node can say which model it is going to run. It is ready only when that
+entry has the configured name and architecture, and the server asks again once an answer is older than `refreshSeconds`. The bearer token of `tokenFile`
+goes with the question, and a refused credential has its own state, "unauthorized".
 """
 from __future__ import annotations
 
@@ -27,11 +29,28 @@ KNOWN_ARCHS = frozenset({"hailo8", "hailo8r", "hailo8l", "hailo15h", "hailo15m",
 MAX_ANSWER_BYTES = 64 * 1024
 DEFAULT_TIMEOUT_SECONDS = 3.0
 MAX_TIMEOUT_SECONDS = 60.0
-_CONFIG_KEYS = {"enabled", "url", "allowRemote", "modelName", "targetArch", "task", "requireReady", "timeoutSeconds", "reportLoaded", "nodeName", "tokenFile"}
+DEFAULT_REFRESH_SECONDS = 30
+MAX_REFRESH_SECONDS = 3600
+_CONFIG_KEYS = {"enabled", "url", "allowRemote", "modelName", "targetArch", "task", "requireReady", "timeoutSeconds", "reportLoaded", "nodeName", "tokenFile", "refreshSeconds"}
 
 
 class GateError(ValueError):
     """The configuration of the gate cannot be used."""
+
+
+class TokenUnreadable(Exception):
+    """The token file of the registry is configured and cannot be used."""
+
+
+def _read_token(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8-sig") as handle:  # a byte order mark is not part of the token
+            token = handle.read(4096).strip()
+    except (OSError, UnicodeDecodeError):
+        raise TokenUnreadable from None
+    if not token.isascii() or (token and not token.isprintable()):
+        raise TokenUnreadable
+    return token
 
 
 def normalize_arch(text: object) -> str:
@@ -58,11 +77,13 @@ class RegistryConfig:
     report_loaded: bool = False
     node_name: str = "vision-node"
     token_file: str | None = None
+    refresh_seconds: int = DEFAULT_REFRESH_SECONDS
 
     def describe(self) -> dict:
         return {"enabled": self.enabled, "url": f"http://{self.host}:{self.port}{self.path}", "modelName": self.model_name,
                 "targetArch": self.target_arch, "task": self.task, "requireReady": self.require_ready, "timeoutSeconds": self.timeout_seconds,
-                "reportLoaded": self.report_loaded, "nodeName": self.node_name, "tokenFile": bool(self.token_file)}
+                "reportLoaded": self.report_loaded, "nodeName": self.node_name, "tokenFile": bool(self.token_file),
+                "refreshSeconds": self.refresh_seconds}
 
 
 def parse_registry_config(config: object) -> RegistryConfig | None:
@@ -97,15 +118,18 @@ def parse_registry_config(config: object) -> RegistryConfig | None:
     timeout = config.get("timeoutSeconds", DEFAULT_TIMEOUT_SECONDS)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not is_finite(timeout) or not 0 < timeout <= MAX_TIMEOUT_SECONDS:
         raise GateError(f"registry.timeoutSeconds must be a number above 0 and at most {MAX_TIMEOUT_SECONDS:g}")
+    refresh = config.get("refreshSeconds", DEFAULT_REFRESH_SECONDS)
+    if isinstance(refresh, bool) or not isinstance(refresh, int) or not 1 <= refresh <= MAX_REFRESH_SECONDS:
+        raise GateError(f"registry.refreshSeconds must be an integer from 1 to {MAX_REFRESH_SECONDS}")
     return RegistryConfig(enabled, endpoint.host, endpoint.port, endpoint.path.rstrip("/"), name, normalize_arch(config.get("targetArch")),
-                          task, require_ready, float(timeout), report_loaded, node_name, token_file)
+                          task, require_ready, float(timeout), report_loaded, node_name, token_file, refresh)
 
 
 @dataclass(frozen=True)
 class GateResult:
     """What the registry said the last time it was asked. `ready` is true only for an explicit `isReady: true`."""
 
-    state: str  # "ready", "not_ready", "unreachable", "invalid_answer"
+    state: str  # "ready", "not_ready", "unreachable", "invalid_answer", "unauthorized"
     ready: bool
     outcome: str | None = None
     detail: str = ""
@@ -120,9 +144,13 @@ Fetch = Callable[[RegistryConfig, str], tuple[int, bytes]]
 
 def http_fetch(config: RegistryConfig, target: str) -> tuple[int, bytes]:
     """One GET of `target` on the registry service. Redirects are not followed and the answer is read up to MAX_ANSWER_BYTES."""
+    headers = {"Accept": "application/json"}
+    token = _read_token(config.token_file) if config.token_file else ""
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     connection = http.client.HTTPConnection(config.host, config.port, timeout=config.timeout_seconds)
     try:
-        connection.request("GET", target, headers={"Accept": "application/json"})
+        connection.request("GET", target, headers=headers)
         response = connection.getresponse()
         return response.status, response.read(MAX_ANSWER_BYTES + 1)
     finally:
@@ -146,8 +174,12 @@ def resolve_model(config: RegistryConfig, fetch: Fetch = http_fetch) -> GateResu
     target = f"{config.path}/registry/load?{urlencode(query)}"
     try:
         status, body = fetch(config, target)
+    except TokenUnreadable:
+        return GateResult("unauthorized", False, detail="the token file cannot be read")
     except (OSError, http.client.HTTPException) as error:
         return GateResult("unreachable", False, detail=type(error).__name__)
+    if status in (401, 403):
+        return GateResult("unauthorized", False, detail=f"HTTP {status}: the registry refused the credential")
     if len(body) > MAX_ANSWER_BYTES:
         return GateResult("invalid_answer", False, detail="the answer of the registry is too large")
     try:
@@ -164,7 +196,19 @@ def resolve_model(config: RegistryConfig, fetch: Fetch = http_fetch) -> GateResu
         return GateResult("invalid_answer", False, detail="the answer has no isReady")
     outcome = data.get("outcome") if isinstance(data.get("outcome"), str) else None
     detail = str(data.get("detail", ""))[:300]
-    return GateResult("ready" if ready else "not_ready", ready, outcome, detail, _model_of(data.get("entry")))
+    model = _model_of(data.get("entry"))
+    if ready and not _is_the_asked_model(config, model):
+        return GateResult("invalid_answer", False, outcome, "the entry of the answer is not the configured model for this architecture", model)
+    return GateResult("ready" if ready else "not_ready", ready, outcome, detail, model)
+
+
+def _is_the_asked_model(config: RegistryConfig, model: dict | None) -> bool:
+    if model is None or model["name"] != config.model_name:
+        return False
+    try:
+        return normalize_arch(model["hailo_arch"]) == config.target_arch
+    except GateError:
+        return False
 
 
 def mode_allowed(config: RegistryConfig | None, result: GateResult | None) -> bool | None:

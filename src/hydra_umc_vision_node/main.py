@@ -37,7 +37,7 @@ from .live import DEFAULT_TIMEOUT_SECONDS, check_family_health
 from .frame import FrameSpec, validate_frame
 from .hardware import PipelineMode, configure_hardware, accelerator_available, active_stages, camera_available, determine_mode
 from .pipeline import build_manifest, pipeline_status_dict
-from .registry_gate import report_loaded, resolve_model
+from .registry_gate import mode_allowed, resolve_model
 from .vision_sim import VisionConfigError, load_vision_config
 
 PROJECT_NAME = "HYDRA-UMC-VISION-NODE"
@@ -109,16 +109,28 @@ def _run_family_status(workspace: Path, live: bool = False, host: str = "127.0.0
     return 0
 
 
-def _run_pipeline_status() -> int:
+def _run_pipeline_status(vision_sim: str | None = None) -> int:
+    vision = None
+    if vision_sim is not None:
+        try:
+            vision = load_vision_config(vision_sim)
+        except VisionConfigError as error:
+            print(f"[vision-node] error: --vision-sim: {error}", file=sys.stderr)
+            return 2
+        configure_hardware(vision.hardware)
     manifest = build_manifest()
     camera = camera_available()
     accelerator = accelerator_available()
-    mode = determine_mode(camera, accelerator)
+    registry = vision.registry if vision is not None else None
+    gate = resolve_model(registry) if registry is not None and registry.enabled else None
+    mode = determine_mode(camera, accelerator, mode_allowed(registry, gate))
     runnable, skipped = active_stages(manifest, mode)
 
     output = pipeline_status_dict(
         manifest, camera, accelerator, mode.value, [s.name for s in runnable], [s.name for s in skipped]
     )
+    if gate is not None:
+        output["modelGate"] = gate.describe()
     print(json.dumps(output, indent=2))
 
     return 0 if mode == PipelineMode.FULL else 1
@@ -177,9 +189,8 @@ def _run_serve(addr: str, port: int, workspace: Path, token_file: str | None = N
     server.identity_key = identity_key
     if vision is not None and vision.registry is not None and vision.registry.enabled:
         # at start the node asks the registry which model it would run, and only reaches the full mode when that model is ready
-        server.model_gate = resolve_model(vision.registry)
-        server.model_report = report_loaded(vision.registry, server.model_gate)
-        print(f"[vision-node] model registry: {server.model_gate.state} ({vision.registry.model_name} on {vision.registry.target_arch})")
+        gate = server.ask_registry()
+        print(f"[vision-node] model registry: {gate.state} ({vision.registry.model_name} on {vision.registry.target_arch})")
     print(f"[vision-node] HTTP API listening on {addr}:{port} (workspace={workspace}; {'Bearer token required' if token else 'no token, loopback only'}{'; tokens of HYDRA-UMC-SERVER accepted, no request is open' if identity_key is not None else ''})")
     print("[vision-node] GET /family-status, GET /pipeline-status, POST /validate-frame, GET /stats")
     if vision is not None:
@@ -221,10 +232,11 @@ def build_parser() -> argparse.ArgumentParser:
     family_parser.add_argument("--host", default="127.0.0.1", help="Host the children listen on for --live (default: loopback).")
     family_parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS, help="Seconds to wait for each child with --live.")
 
-    subparsers.add_parser(
+    pipeline_parser = subparsers.add_parser(
         "pipeline-status",
         help="Real pipeline manifest plus real degraded-mode detection for this node's actual hardware.",
     )
+    pipeline_parser.add_argument("--vision-sim", default=None, metavar="FILE", help="take the hardware patterns and the model registry from this file, as serve does: the mode then needs the configured model to be ready")
 
     validate_frame_parser = subparsers.add_parser(
         "validate-frame", help="Real structural corruption check of a raw frame buffer file."
@@ -264,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "family-status":
         return _run_family_status(args.workspace, args.live, args.host, args.timeout)
     if args.command == "pipeline-status":
-        return _run_pipeline_status()
+        return _run_pipeline_status(args.vision_sim)
     if args.command == "validate-frame":
         return _run_validate_frame(args.path, args.width, args.height, args.channels)
     if args.command == "serve":

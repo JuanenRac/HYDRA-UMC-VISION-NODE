@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`docker compose up` starts the video and the servoing services:** `vision-streamer` and `visual-servoing-api` listen off loopback and refuse to start without a token, which the compose file never gave them. It now asks for `HYDRA_UMC_VISION_STREAMER_TOKEN` and `HYDRA_UMC_VISUAL_SERVOING_TOKEN`, restarts the children and checks their health.
+- **`GET /detections` no longer passes simulated data off as the camera:** a run over a configured source does not reach the route unless `detectionsRoute.acceptSimulated` is true (off by default), and every answer names the source and the evidence in `X-Detections-Source` and `X-Detections-Evidence`.
+- **A camera that was never seen, or stopped, is no longer an empty cell:** `GET /detections` answers `503` with `state` `never` or `stale`; `200` with an empty list means a fresh frame showed nothing.
+- **A frame stamped in the future no longer stays on as just taken:** more than one second ahead of the clock it is refused and the board is emptied.
+- **The model registry is asked with its token:** the bearer of `registry.tokenFile` now goes with `GET /registry/load`, and a refused credential is reported as `unauthorized`.
+- **"Model ready" expires:** the registry is asked again once the answer is older than `registry.refreshSeconds` (30 by default), the answer carries `ageSeconds`, and `ready` needs an entry with the configured name and architecture. `pipeline-status --vision-sim FILE` consults the registry too.
+- **A `/dev/video*` node is a camera only if it captures video:** the driver is asked for its capabilities, so image processors and codecs no longer count.
+- **A stream that stops in the middle of a picture is answered with `503`** instead of a closed connection, and so is a capture instant that is not a time.
+- **The latency counts the age of a frame:** the `capture` instant of the reference pipeline is the one the camera announced, and `GET /latency` says how long ago each camera last recorded (`lastRecordedAgoMs`).
+
+### Added
+
+- `loopback.streamer.tokenFile`: the bearer token of the video stream, read at each request and never shown.
+
 ## [0.2.8] - Command line screenshot and shared checks
 
 ### Added
