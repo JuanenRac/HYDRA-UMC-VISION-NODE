@@ -92,7 +92,7 @@ def test_the_block_is_off_unless_it_says_true_and_is_read_inside_the_loopback_bl
     assert parse_detections_route(None) is None
     assert parse_detections_route({}) is not None and parse_detections_route({}).enabled is False  # type: ignore[union-attr]
     config = parse_loopback_config({"enabled": True, "detectionsRoute": {"enabled": True, "maxAgeMs": 500}})
-    assert config is not None and config.detections_route_on and config.describe()["detectionsRoute"] == {"enabled": True, "maxAgeMs": 500}
+    assert config is not None and config.detections_route_on and config.describe()["detectionsRoute"] == {"enabled": True, "maxAgeMs": 500, "acceptSimulated": False}
     assert not parse_loopback_config({"enabled": True}).detections_route_on  # type: ignore[union-attr]
     with pytest.raises(LoopbackError, match="maxAgeMs"):
         parse_loopback_config({"enabled": True, "detectionsRoute": {"maxAgeMs": 0}})
@@ -104,7 +104,7 @@ CONFIG: dict[str, Any] = {
     "host": {"devices": ["cpu"]},
     "models": [{"name": "cpu-small", "format": "onnx", "inputWidth": 320, "inputHeight": 320, "precision": "fp32", "device": "cpu"}],
     "sources": [{"name": "cam0", "kind": "synthetic", "width": 16, "height": 8, "channels": 3, "seed": 3, "frames": 20}],
-    "loopback": {"enabled": True, "detector": {"threshold": 100, "cell": 4}, "detectionsRoute": {"enabled": True, "maxAgeMs": 60000}},
+    "loopback": {"enabled": True, "detector": {"threshold": 100, "cell": 4}, "detectionsRoute": {"enabled": True, "maxAgeMs": 60000, "acceptSimulated": True}},
 }
 
 
@@ -130,7 +130,7 @@ def _serving(tmp_path: Path, config: dict) -> Iterator[str]:
 
 def test_the_route_answers_what_the_last_run_of_the_pipeline_found(tmp_path: Path) -> None:
     for url in _serving(tmp_path, CONFIG):
-        assert _call(url + "/detections") == (200, {"detections": []})
+        assert _call(url + "/detections") == (503, {"error": "no frame has been seen yet", "state": "never"})
         status, result = _call(url + "/loopback/run", {"source": "cam0", "frames": 3})
         assert status == 200
         last = result["messages"][-1]["detections"]["detections"]

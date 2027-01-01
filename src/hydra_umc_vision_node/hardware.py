@@ -23,6 +23,7 @@ import enum
 import glob
 import os
 import stat
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,10 +103,38 @@ def find_devices(patterns: tuple[str, ...]) -> list[str]:
     return found
 
 
+# VIDIOC_QUERYCAP of Video4Linux and the two capture capabilities (single and multi planar)
+_VIDIOC_QUERYCAP = 0x80685600
+_CAPABILITY_BYTES = 104
+_CAP_CAPTURE = 0x00000001 | 0x00001000
+_CAP_DEVICE_CAPS = 0x80000000
+
+
+def _captures_video(path: str) -> bool:
+    """Whether the driver says this node captures video. The image processor and the codecs of a board also are `/dev/video*`
+    nodes, and they are not cameras. Anything that cannot be asked (not Linux, not Video4Linux, no permission) is not one.
+    It says that the node can capture, not that pictures are arriving."""
+    try:
+        import fcntl  # noqa: PLC0415 - Linux only
+
+        handle = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))  # the flag does not exist off Linux
+        try:
+            answer = bytearray(_CAPABILITY_BYTES)
+            fcntl.ioctl(handle, _VIDIOC_QUERYCAP, answer)  # type: ignore[attr-defined,unused-ignore]
+        finally:
+            os.close(handle)
+    except (ImportError, OSError):
+        return False
+    capabilities, device_caps = struct.unpack_from("=II", answer, 84)
+    if capabilities & _CAP_DEVICE_CAPS:  # the capabilities of this node, not of the whole device
+        capabilities = device_caps
+    return bool(capabilities & _CAP_CAPTURE)
+
+
 def camera_available() -> bool:
-    """Real check for a camera device node. False (not an exception) is
+    """Real check for a camera: a device node that says it captures video. False (not an exception) is
     the correct, honest answer on any machine without one attached."""
-    return bool(find_devices(_config.camera_patterns))
+    return any(_captures_video(path) for path in find_devices(_config.camera_patterns))
 
 
 def accelerator_available() -> bool:

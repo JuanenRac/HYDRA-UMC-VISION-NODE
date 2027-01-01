@@ -63,3 +63,25 @@ def test_published_ports_are_host_and_container_pairs() -> None:
             parts = str(port).split(":")
             assert len(parts) in (2, 3), f"{name}: port {port} must be host:container"
             assert parts[-1].split("/")[0].isdigit() and parts[-2].isdigit(), f"{name}: port {port}"
+
+
+# the variable each service that listens on every address reads its token from: without it the service refuses to start
+TOKEN_VARIABLES = {
+    "vision-node": "HYDRA_UMC_VISION_NODE_TOKEN",
+    "vision-streamer": "HYDRA_UMC_VISION_STREAMER_TOKEN",
+    "safety-zones": "SAFETY_ZONES_TOKEN",
+    "visual-servoing-api": "HYDRA_UMC_VISUAL_SERVOING_TOKEN",
+}
+
+
+def test_every_service_that_needs_a_token_to_start_is_given_one() -> None:
+    services = _services()
+    for name, variable in TOKEN_VARIABLES.items():
+        value = services[name].get("environment", {}).get(variable, "")
+        assert value.startswith("${") and ":?" in value, f"{name} is not given {variable}"
+
+
+def test_every_child_built_from_a_sibling_has_a_health_check_or_brings_one() -> None:
+    services = _services()
+    for name in ("vision-streamer", "detection-hef", "visual-servoing-api"):
+        assert "healthcheck" in services[name] and services[name].get("restart") == "unless-stopped", name

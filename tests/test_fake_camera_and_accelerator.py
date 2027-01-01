@@ -82,6 +82,7 @@ def test_a_kind_that_was_never_registered_is_refused(tmp_path: Path) -> None:
 def device_nodes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Files that the probe counts as character devices, found through the same patterns the hardware block configures."""
     monkeypatch.setattr(hardware, "_usable_node", lambda path: Path(path).is_file())
+    monkeypatch.setattr(hardware, "_captures_video", lambda path: True)
     configure_hardware(HardwareConfig(camera_patterns=(str(tmp_path / "video*"),), accelerator_patterns=(str(tmp_path / "hailo*"),)))
     yield tmp_path
     configure_hardware(None)
